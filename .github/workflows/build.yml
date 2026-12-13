@@ -9,6 +9,9 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       GODOT_VERSION: "4.4.1"
+      ANDROID_SDK_ROOT: /home/runner/android-sdk
+      ANDROID_HOME: /home/runner/android-sdk
+
     steps:
       - uses: actions/checkout@v4
 
@@ -21,6 +24,17 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Setup Android SDK
+        run: |
+          mkdir -p $ANDROID_HOME/cmdline-tools
+          cd $ANDROID_HOME/cmdline-tools
+          wget -q https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q commandlinetools-linux-11076708_latest.zip
+          mv cmdline-tools latest
+          rm commandlinetools-linux-11076708_latest.zip
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" > /dev/null 2>&1
+
       - name: Download Godot and templates
         run: |
           BASE=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
@@ -28,6 +42,7 @@ jobs:
           wget -q $BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
           unzip -q Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
           sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          
           mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
           unzip -q Godot_v${GODOT_VERSION}-stable_export_templates.tpz
           mv templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
@@ -38,6 +53,8 @@ jobs:
           keytool -genkeypair -keystore $HOME/debug.keystore -storepass android -keypass android \
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           mkdir -p ~/.config/godot
+          
+          # Используем точную версию для файла настроек
           cat > ~/.config/godot/editor_settings-4.4.tres <<EOF
           [gd_resource type="EditorSettings" format=3]
 
@@ -59,10 +76,11 @@ jobs:
           GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
         run: |
           mkdir -p build
-          godot --headless --export-debug "Android" build/KuvaldaTown.apk
-          test -f build/KuvaldaTown.apk
+          # Убедись, что название пресета в export_presets.cfg совпадает с "Android"
+          godot --headless --export-debug "Android" build/RocketSim.apk
+          test -f build/RocketSim.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: KuvaldaTown-apk
-          path: build/KuvaldaTown.apk
+          name: RocketSim-apk
+          path: build/RocketSim.apk
