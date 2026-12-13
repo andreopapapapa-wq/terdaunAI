@@ -60,6 +60,28 @@ jobs:
           godot --headless --quit-after 200 2>&1 | tee run.log
           ! grep -E "SCRIPT ERROR|Parse Error" run.log
 
+      - name: Configure Keystore in Export Preset
+        run: |
+          # Ensure the keystore path is explicitly set in export_presets.cfg
+          if grep -q "^keystore/debug=" export_presets.cfg; then
+            sed -i 's|^keystore/debug=.*|keystore/debug="/home/runner/debug.keystore"|' export_presets.cfg
+          else
+            sed -i '/^\[preset.0.options\]/a keystore/debug="/home/runner/debug.keystore"' export_presets.cfg
+          fi
+          
+          # Ensure user and password are set
+          if grep -q "^keystore/debug_user=" export_presets.cfg; then
+            sed -i 's|^keystore/debug_user=.*|keystore/debug_user="androiddebugkey"|' export_presets.cfg
+          else
+            sed -i '/^keystore\/debug=/a keystore/debug_user="androiddebugkey"' export_presets.cfg
+          fi
+          
+          if grep -q "^keystore/debug_password=" export_presets.cfg; then
+            sed -i 's|^keystore/debug_password=.*|keystore/debug_password="android"|' export_presets.cfg
+          else
+            sed -i '/^keystore\/debug_user=/a keystore/debug_password="android"' export_presets.cfg
+          fi
+
       - name: Export APK
         env:
           GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/debug.keystore
