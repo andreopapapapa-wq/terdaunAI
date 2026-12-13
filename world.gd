@@ -1,7 +1,6 @@
 extends Node3D
 
 # Слои: 1 = неподвижный мир, 2 = мелкие осколки, 4 = крупные предметы
-const MAX_DEBRIS := 220
 const FRAGMENT_BUDGET := 64   # новых осколков за кадр физики
 
 # прочность пролёта (м), плотность
@@ -13,8 +12,11 @@ const MATS := {
 	"metal": {"span": 6.0, "density": 2.5},
 	"leaf": {"span": 3.0, "density": 0.15},
 	"food": {"span": 1.0, "density": 0.5},
+	"screen": {"span": 1.0, "density": 1.2},
 }
 
+var max_debris := 160
+var cars := []
 var player: Node3D
 var pieces := {}          # id -> части построек
 var frozen := []          # мебель и товары, стоящие на месте
@@ -73,6 +75,10 @@ func material(color: Color, mat := "") -> StandardMaterial3D:
 		elif mat == "metal":
 			m.metallic = 0.55
 			m.roughness = 0.35
+		elif mat == "screen":
+			m.emission_enabled = true
+			m.emission = color
+			m.emission_energy_multiplier = 0.8
 		elif mat != "" and mat != "food":
 			m.albedo_texture = texture(mat)
 			m.uv1_triplanar = true
@@ -159,7 +165,17 @@ func body_from_parts(pos: Vector3, parts: Array, mat: String, layer: int) -> Rig
 		var mi := box_mesh(p[1], p[2], p[3] if p.size() > 3 else mat)
 		if layer == 2:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if p.size() > 4:
+			var round_mesh := CylinderMesh.new()
+			round_mesh.top_radius = p[1].x / 2.0
+			round_mesh.bottom_radius = p[1].x / 2.0
+			round_mesh.height = p[1].y
+			round_mesh.radial_segments = 10
+			round_mesh.rings = 1
+			round_mesh.material = material(p[2])
+			mi.mesh = round_mesh
 		mi.position = p[0]
+		mi.visibility_range_end = 34.0
 		rb.add_child(mi)
 		var cs := _shape(p[1])
 		cs.position = p[0]
@@ -188,7 +204,7 @@ func wake(area: AABB) -> void:
 
 func add_debris(rb: RigidBody3D) -> void:
 	debris.append(rb)
-	while debris.size() > MAX_DEBRIS:
+	while debris.size() > max_debris:
 		# первыми убираем мелкие осколки, крупные обломки остаются
 		var index := 0
 		for i in mini(debris.size(), 60):
@@ -385,6 +401,11 @@ func explode(pos: Vector3) -> void:
 	if player and player.position.distance_to(pos) < 6.0:
 		player.velocity += (player.position - pos).normalized() * 9.0 + Vector3.UP * 4.0
 
+var _fuses := []
+
+func fuse(rb: RigidBody3D, time: float) -> void:
+	_fuses.append([rb, time])
+
 func push(rb: RigidBody3D, dir: Vector3) -> void:
 	if frozen.has(rb):
 		frozen.erase(rb)
@@ -395,6 +416,14 @@ func push(rb: RigidBody3D, dir: Vector3) -> void:
 
 func _physics_process(delta: float) -> void:
 	_spawned = 0
+	for f in _fuses.duplicate():
+		f[1] -= get_physics_process_delta_time()
+		if f[1] <= 0.0:
+			_fuses.erase(f)
+			if is_instance_valid(f[0]):
+				var pos: Vector3 = f[0].position
+				f[0].queue_free()
+				explode(pos)
 	# скорость до удара нужна, чтобы понять силу столкновения
 	for rb in debris:
 		if is_instance_valid(rb) and rb.contact_monitor:
@@ -566,8 +595,13 @@ func build_town() -> void:
 
 	for pos in [Vector3(-3, 0.55, -9), Vector3(-2.1, 0.55, -9.4), Vector3(17, 0.55, -10), Vector3(17, 0.55, 9)]:
 		explosive(pos, Vector3(0.7, 1.1, 0.7), Color(0.85, 0.12, 0.1))
-	car(Vector3(-8, 0, 1.6), Color(0.15, 0.4, 0.85))
-	car(Vector3(11, 0, -1.6), Color(0.9, 0.65, 0.1))
+	drivable(Vector3(-8, 0, 1.6), Color(0.15, 0.4, 0.85), -PI / 2)
+	drivable(Vector3(11, 0, -1.6), Color(0.9, 0.65, 0.1), PI / 2)
+	drivable(Vector3(1, 0, 17), Color(0.8, 0.12, 0.12), 0.0)
+	cafe(Vector3(-6, 0, -24))
+	office(Vector3(9, 0, -24))
+	flat(Vector3(-18, 0, 22))
+	grass()
 
 	for x in [-16.0, -6.0, 4.0, 14.0]:
 		lamp(Vector3(x, 0, -4.6))
@@ -636,11 +670,9 @@ func shell(o: Vector3, w: int, d: int, color: Color, front: float, front_open: D
 			piece(o + Vector3(x + 0.5, 3.35, z + 0.5), Vector3(1, 0.3, 1), Color(0.48, 0.18, 0.14), "wood")
 
 func floor_tiles(o: Vector3, w: int, d: int, color: Color) -> void:
-	for x in w:
-		for z in range(0, d):
-			var mi := box_mesh(Vector3(1, 0.02, 1), color.darkened(0.1 * ((x + z) % 2)))
-			mi.position = o + Vector3(x + 0.5, 0.01, z + 0.5)
-			add_child(mi)
+	var mi := box_mesh(Vector3(w, 0.02, d), color, "stone")
+	mi.position = o + Vector3(w / 2.0, 0.01, d / 2.0)
+	add_child(mi)
 
 func house(o: Vector3, color: Color, front: float) -> void:
 	var door := {}
@@ -665,7 +697,7 @@ func table(p: Vector3) -> void:
 		for z in [-0.37, 0.37]:
 			parts.append([Vector3(x, 0.37, z), Vector3(0.09, 0.74, 0.09), c])
 	prop(p, parts, "wood")
-	prop(p + Vector3(0.2, 0.93, 0.1), [[Vector3.ZERO, Vector3(0.18, 0.22, 0.18), Color(0.9, 0.9, 0.95)]], "glass")
+	mug(p + Vector3(0.2, 0.91, 0.1), Color(0.92, 0.92, 0.96))
 
 func chair(p: Vector3, side: float) -> void:
 	var c := Color(0.65, 0.42, 0.18)
@@ -697,7 +729,16 @@ func cabinet(p: Vector3) -> void:
 
 func tv(p: Vector3) -> void:
 	prop(p, [[Vector3(0, 0.3, 0), Vector3(1.1, 0.6, 0.45), Color(0.3, 0.2, 0.12)]], "wood")
-	prop(p + Vector3(0, 0.96, 0), [[Vector3.ZERO, Vector3(1.0, 0.65, 0.09), Color(0.05, 0.06, 0.09)]], "glass")
+	var black := Color(0.04, 0.04, 0.05)
+	prop(p + Vector3(0, 0.99, 0), [
+		[Vector3.ZERO, Vector3(1.12, 0.66, 0.06), black, "metal"],
+		[Vector3(0, 0.14, 0.035), Vector3(1.04, 0.32, 0.012), Color(0.3, 0.6, 0.95), "screen"],
+		[Vector3(0, -0.16, 0.035), Vector3(1.04, 0.28, 0.012), Color(0.2, 0.55, 0.25), "screen"],
+		[Vector3(0.28, 0.17, 0.045), Vector3(0.14, 0.14, 0.008), Color(1.0, 0.85, 0.3), "screen"],
+		[Vector3(0, -0.34, 0), Vector3(0.1, 0.08, 0.05), black, "metal"],
+		[Vector3(0, -0.375, 0), Vector3(0.45, 0.03, 0.24), black, "metal"],
+		[Vector3(0.48, -0.31, 0.035), Vector3(0.03, 0.02, 0.01), Color(1.0, 0.1, 0.1), "screen"],
+	], "glass")
 
 func shop(o: Vector3) -> void:
 	var front := {}
@@ -748,6 +789,111 @@ func bench(p: Vector3) -> void:
 		[Vector3(-0.7, 0.2, 0), Vector3(0.1, 0.4, 0.45), iron],
 		[Vector3(0.7, 0.2, 0), Vector3(0.1, 0.4, 0.45), iron],
 	], "wood")
+
+func drivable(p: Vector3, color: Color, angle: float) -> void:
+	var c = preload("res://car.gd").new()
+	c.world = self
+	c.color = color
+	c.position = p
+	c.rotation.y = angle
+	add_child(c)
+	cars.append(c)
+
+func mug(p: Vector3, color: Color) -> void:
+	prop(p, [
+		[Vector3(0, 0.08, 0), Vector3(0.13, 0.16, 0.13), color, "food", true],
+		[Vector3(0, 0.162, 0), Vector3(0.11, 0.006, 0.11), Color(0.25, 0.12, 0.05), "food", true],
+		[Vector3(0.09, 0.12, 0), Vector3(0.05, 0.02, 0.025), color, "food"],
+		[Vector3(0.105, 0.085, 0), Vector3(0.02, 0.07, 0.025), color, "food"],
+		[Vector3(0.09, 0.05, 0), Vector3(0.05, 0.02, 0.025), color, "food"],
+	], "glass")
+
+func front_wall() -> Dictionary:
+	var open := {}
+	for r in 3:
+		open[Vector2i(3, r)] = "door"
+		open[Vector2i(4, r)] = "door"
+	for r in [1, 2]:
+		for i in [1, 2, 5, 6]:
+			open[Vector2i(i, r)] = "glass"
+	return open
+
+func cafe(o: Vector3) -> void:
+	floor_tiles(o, 9, 7, Color(0.75, 0.55, 0.4))
+	shell(o, 9, 7, Color(0.93, 0.82, 0.62), 1.0, front_wall())
+	for x in [2.0, 6.5]:
+		table(o + Vector3(x, 0, 4.2))
+		chair(o + Vector3(x - 1.0, 0, 4.2), 1.0)
+		chair(o + Vector3(x + 1.0, 0, 4.2), -1.0)
+	var bar := o + Vector3(4.5, 0, 1.6)
+	prop(bar, [
+		[Vector3(0, 0.5, 0), Vector3(3.0, 1.0, 0.6), Color(0.35, 0.18, 0.1)],
+		[Vector3(0, 1.04, 0), Vector3(3.2, 0.08, 0.75), Color(0.85, 0.82, 0.76), "stone"],
+	], "wood")
+	for i in 4:
+		mug(bar + Vector3(-1.1 + i * 0.35, 1.09, 0), Color(0.85, 0.25, 0.2))
+	prop(bar + Vector3(0.9, 1.33, 0), [
+		[Vector3.ZERO, Vector3(0.55, 0.5, 0.4), Color(0.7, 0.72, 0.75)],
+		[Vector3(0, 0.1, 0.21), Vector3(0.35, 0.14, 0.02), Color(0.2, 0.9, 0.5), "screen"],
+	], "metal")
+
+func office(o: Vector3) -> void:
+	floor_tiles(o, 9, 7, Color(0.45, 0.5, 0.6))
+	shell(o, 9, 7, Color(0.62, 0.66, 0.72), 1.0, front_wall())
+	for x in [2.0, 4.5, 7.0]:
+		var p := o + Vector3(x, 0, 2.5)
+		table(p)
+		chair(p + Vector3(0, 0, 0.9), 1.0)
+		prop(p + Vector3(-0.15, 1.07, -0.15), [
+			[Vector3.ZERO, Vector3(0.55, 0.34, 0.04), Color(0.06, 0.06, 0.07), "metal"],
+			[Vector3(0, 0, 0.025), Vector3(0.5, 0.29, 0.008), Color(0.25, 0.7, 0.9), "screen"],
+			[Vector3(0, -0.21, 0), Vector3(0.07, 0.1, 0.04), Color(0.1, 0.1, 0.12), "metal"],
+		], "glass")
+	cabinet(o + Vector3(1.0, 0, 5.8))
+	cabinet(o + Vector3(8.0, 0, 5.8))
+
+func flat(o: Vector3) -> void:
+	floor_tiles(o, 9, 7, Color(0.6, 0.45, 0.3))
+	shell(o, 9, 7, Color(0.55, 0.7, 0.5), -1.0, front_wall())
+	var white := Color(0.93, 0.95, 0.97)
+	prop(o + Vector3(1.4, 0, 4.8), [
+		[Vector3(0, 0.3, 0), Vector3(1.5, 0.35, 2.1), Color(0.4, 0.25, 0.15)],
+		[Vector3(0, 0.56, 0), Vector3(1.4, 0.18, 2.0), white, "food"],
+		[Vector3(0, 0.7, 0.7), Vector3(0.9, 0.14, 0.4), Color(0.6, 0.75, 0.95), "food"],
+		[Vector3(0, 0.65, 1.05), Vector3(1.5, 1.0, 0.1), Color(0.35, 0.2, 0.12)],
+	], "wood")
+	prop(o + Vector3(7.9, 0, 5.8), [
+		[Vector3(0, 0.95, 0), Vector3(0.8, 1.9, 0.7), white, "metal"],
+		[Vector3(-0.3, 1.3, -0.37), Vector3(0.05, 0.5, 0.05), Color(0.4, 0.4, 0.45), "metal"],
+	], "metal")
+	prop(o + Vector3(6.7, 0, 5.8), [
+		[Vector3(0, 0.45, 0), Vector3(0.8, 0.9, 0.7), white, "metal"],
+		[Vector3(0, 0.45, -0.36), Vector3(0.6, 0.4, 0.02), Color(0.1, 0.1, 0.12), "metal"],
+		[Vector3(0, 0.92, 0), Vector3(0.7, 0.04, 0.6), Color(0.08, 0.08, 0.08), "metal"],
+	], "metal")
+	tv(o + Vector3(4.5, 0, 5.8))
+	sofa(o + Vector3(4.5, 0, 3.0))
+	table(o + Vector3(7.0, 0, 2.5))
+
+func grass() -> void:
+	var blade := PrismMesh.new()
+	blade.size = Vector3(0.14, 0.28, 0.02)
+	blade.material = material(Color(0.3, 0.6, 0.2))
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = blade
+	mm.instance_count = 700
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in mm.instance_count:
+		var z := rng.randf_range(8.0, 10.0) if i % 2 == 0 else rng.randf_range(-16.0, -13.0)
+		if i % 3 == 0:
+			z = rng.randf_range(31.0, 34.0) * signf(z)
+		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(rng.randf_range(-33, 33), 0.14, z)))
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
 
 func shelf(p: Vector3) -> void:
 	var wood := Color(0.6, 0.45, 0.28)

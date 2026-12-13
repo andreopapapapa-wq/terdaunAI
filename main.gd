@@ -3,6 +3,7 @@ extends Node3D
 const World = preload("res://world.gd")
 const Player = preload("res://player.gd")
 const Hud = preload("res://hud.gd")
+const Quality = preload("res://quality.gd")
 
 func _ready() -> void:
 	var env := Environment.new()
@@ -16,6 +17,8 @@ func _ready() -> void:
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_white = 1.6
 	env.fog_enabled = true
 	env.fog_light_color = Color(0.8, 0.84, 0.9)
 	env.fog_density = 0.006
@@ -50,3 +53,8 @@ func _ready() -> void:
 	hud.player = player
 	hud.world = world
 	add_child(hud)
+
+	var quality := Quality.new()
+	quality.sun = sun
+	quality.world = world
+	add_child(quality)

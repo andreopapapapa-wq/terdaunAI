@@ -18,11 +18,16 @@ func _ready() -> void:
 
 func _buttons() -> Dictionary:
 	var s := panel.size
-	return {
+	var list := {
+		"weapon": [Vector2(s.x - 110, s.y - 340), 65.0, player.WEAPONS[player.weapon]],
+		"slow": [Vector2(s.x - 210, 70), 50.0, "СЛОУ-МО"],
 		"hit": [Vector2(s.x - 150, s.y - 150), 90.0, "БИТЬ"],
 		"jump": [Vector2(s.x - 330, s.y - 100), 60.0, "ПРЫЖОК"],
 		"reset": [Vector2(s.x - 80, 70), 50.0, "ЗАНОВО"],
 	}
+	if player.car or player.nearest_car():
+		list["car"] = [Vector2(s.x - 330, s.y - 260), 65.0, "ВЫЙТИ" if player.car else "СЕСТЬ"]
+	return list
 
 func _process(_delta: float) -> void:
 	panel.queue_redraw()
@@ -33,7 +38,7 @@ func _draw_panel() -> void:
 	panel.draw_circle(s / 2.0, 4.0, Color.WHITE)
 	for b in _buttons().values():
 		panel.draw_circle(b[0], b[1], Color(0, 0, 0, 0.35))
-		panel.draw_string(font, b[0] + Vector2(-b[1], 8), b[2], HORIZONTAL_ALIGNMENT_CENTER, b[1] * 2, 24)
+		panel.draw_string(font, b[0] + Vector2(-b[1], 8), b[2], HORIZONTAL_ALIGNMENT_CENTER, b[1] * 2, 19)
 	var base := _origin if _move_finger >= 0 else Vector2(170, s.y - 170)
 	panel.draw_circle(base, 100.0, Color(0, 0, 0, 0.25))
 	panel.draw_circle(base + _knob, 45.0, Color(1, 1, 1, 0.45))
@@ -53,6 +58,13 @@ func _input(event: InputEvent) -> void:
 		elif event.index == _look_finger or event.index == _hit_finger:
 			player.look(event.relative)
 	# управление на ПК
+	elif event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_Q, KEY_E, KEY_T]:
+		if event.keycode == KEY_Q:
+			player.next_weapon()
+		elif event.keycode == KEY_E:
+			player.toggle_car()
+		else:
+			Engine.time_scale = 1.0 if Engine.time_scale < 1.0 else 0.3
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		player.hitting = event.pressed
@@ -71,7 +83,14 @@ func _press(index: int, pos: Vector2) -> void:
 				player.swing()
 			elif key == "jump":
 				player.want_jump = true
+			elif key == "weapon":
+				player.next_weapon()
+			elif key == "car":
+				player.toggle_car()
+			elif key == "slow":
+				Engine.time_scale = 1.0 if Engine.time_scale < 1.0 else 0.3
 			else:
+				Engine.time_scale = 1.0
 				get_tree().reload_current_scene()
 			return
 	if pos.x < panel.size.x * 0.4:
