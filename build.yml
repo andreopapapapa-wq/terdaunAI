@@ -1,0 +1,76 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-22.04
+    env:
+      GODOT_VERSION: "4.4.1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check project
+        run: |
+          test -f project.godot
+
+      - name: Tune for Redmi A3
+        run: |
+          sed -i 's/sun.shadow_enabled = true/sun.shadow_enabled = false/' main.gd
+          sed -i 's/MAX_DEBRIS := 220/MAX_DEBRIS := 110/; s/FRAGMENT_BUDGET := 64/FRAGMENT_BUDGET := 32/' world.gd
+          sed -i '/msaa_3d/d' project.godot
+          sed -i 's|^\[rendering\]$|[rendering]\nscaling_3d/scale=0.7|' project.godot
+          sed -i 's|^\[application\]$|[application]\nrun/max_fps=30|' project.godot
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Download Godot and templates
+        run: |
+          BASE=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          wget -q $BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          wget -q $BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          unzip -q Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          unzip -q Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          mv templates/* ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable/
+          rm -rf templates *.tpz Godot_*.zip
+
+      - name: Configure Android
+        run: |
+          keytool -genkeypair -keystore $HOME/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.4.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+
+      - name: Check scripts
+        run: |
+          godot --headless --import || true
+          godot --headless --quit-after 200 2>&1 | tee run.log
+          ! grep -E "SCRIPT ERROR|Parse Error" run.log
+
+      - name: Export APK
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          mkdir -p build
+          godot --headless --export-debug "Android" build/KuvaldaTown.apk
+          test -f build/KuvaldaTown.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KuvaldaTown-apk
+          path: build/KuvaldaTown.apk
